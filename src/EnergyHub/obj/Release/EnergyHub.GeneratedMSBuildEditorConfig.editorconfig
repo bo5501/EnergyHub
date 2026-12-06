@@ -1,6 +1,6 @@
 is_global = true
 build_property.RootNamespace = EnergyHub
-build_property.ProjectDir = G:\py脚本\戴森球计划mod\EnergyHub-1.19.2\src\EnergyHub\
+build_property.ProjectDir = G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\
 build_property.EnableComHosting = 
 build_property.EnableGeneratedComInterfaceComImportInterop = 
 build_property.CsWinRTUseWindowsUIXamlProjections = false

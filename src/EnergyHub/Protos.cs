@@ -11,6 +11,9 @@ namespace EnergyHub
     {
         public static bool Registered { get; private set; }
 
+        /// <summary>我们交给 LDBTool 的那个 ModelProto 实例（用来区分「同 id 的别人的模型」）。</summary>
+        public static ModelProto OurModel { get; private set; }
+
         private static Sprite _icon;
 
         public static void RegisterAll()
@@ -23,7 +26,9 @@ namespace EnergyHub
             ModelProto model = new ModelProto
             {
                 ID = C.ModelId,
-                Name = C.ItemId.ToString(),
+                // 1.21.x：必须是独立 key（不能是 "8000"）。LDBTool 按 Name 持久化自定义 id，
+                // 老配置里那条「8000 = 666」会把 id 顶回 666，详见 C.ModelId 的注释。
+                Name = C.LModelName,
                 SID = "",
                 sid = "",
                 OverrideName = "",
@@ -40,6 +45,7 @@ namespace EnergyHub
                 PrefabPath = "",   // 空 → ModelProto.Preload 不会去 Resources.Load 原版 prefab
             };
             LDBTool.PreAddProto(model);
+            OurModel = model;
             ItemProto item = new ItemProto
             {
                 ID = C.ItemId,
@@ -140,9 +146,19 @@ namespace EnergyHub
                 return;   // LDBTool 还没把我们的 proto 加进来
 
             _preloaded = true;
+
+            // 1.21.x：走到这里说明 LDBTool 已经把「所有插件」的 PreAdd proto 都建表了，
+            // 也就是说创世 / 星环的 Awake 肯定跑完了 —— 此刻锁定环境探测结果最准，
+            // 之后所有 Compat 判断都用这份结论，不再重扫。
+            try { Compat.Seal(); }
+            catch (System.Exception e) { Plugin.Log.LogWarning("锁定环境探测失败: " + e.Message); }
+            Plugin.Log.LogInfo("环境: " + Compat.Describe() + " → 兼容模式 " + Compat.Mode);
+
             Plugin.Log.LogInfo("开始预加载 mod proto…");
 
-            Patch_ModelArray.Ensure();          // modelArray[666] = model
+            CheckModelIdRoom(models);
+
+            Patch_ModelArray.Ensure();          // modelArray[ModelId] = model
 
             try
             {
@@ -174,7 +190,7 @@ namespace EnergyHub
                 Plugin.Log.LogWarning("科技节点布置失败: " + e);
             }
 
-            // 1.21.0：能量池研究节点（升级页）。必须排在 Tech.Layout 之后：
+            // 1.20.1：能量池研究节点（升级页）。必须排在 Tech.Layout 之后：
             // 它要把「解锁本建筑的那条科技」当成前置。
             try
             {
@@ -209,7 +225,22 @@ namespace EnergyHub
                 }
                 catch (System.Exception e)
                 {
+                    // 兜底重试：LDBTool 的自定义 ID 配置把模型 id 顶掉时，modelArray 会短一截，
+                    // Preload 在 modelArray[ModelIndex] 上越界（0.10.35 实测）。Ensure 会纠偏 + 扩容，
+                    // 然后再跑一次 Preload 就正常了。
                     Plugin.Log.LogError("ItemProto.Preload 失败: " + e);
+                    try
+                    {
+                        Patch_ModelArray.Ensure();
+                        item.Preload(IndexOf(items.dataArray, item));
+                        Plugin.Log.LogInfo("ItemProto.Preload 重试成功: prefabDesc=" +
+                                           (item.prefabDesc != null ? "ok" : "null") +
+                                           " makes=" + (item.makes != null ? item.makes.Count.ToString() : "null"));
+                    }
+                    catch (System.Exception e2)
+                    {
+                        Plugin.Log.LogError("ItemProto.Preload 重试仍失败: " + e2);
+                    }
                 }
             }
 
@@ -332,7 +363,7 @@ namespace EnergyHub
         }
 
         /// <summary>
-        /// 建造栏「事后落位」（1.21.0）：直接把 <c>UIBuildMenu.protos[页, 槽]</c> 写成我们的物品。
+        /// 建造栏「事后落位」（1.20.1）：直接把 <c>UIBuildMenu.protos[页, 槽]</c> 写成我们的物品。
         ///
         /// 为什么不能只靠改 <c>item.BuildIndex</c>：
         ///   · <c>StaticLoad</c> 只跑一次（staticLoaded），跑在我们前面时改字段根本读不到；
@@ -344,7 +375,7 @@ namespace EnergyHub
         /// 重复调用是安全的：位置没变就直接返回，不刷日志。
         /// </summary>
         /// <summary>
-        /// 建造栏位子的「延迟补偿」（1.21.0）。
+        /// 建造栏位子的「延迟补偿」（1.20.1）。
         ///
         /// <see cref="FinalizeBuildSlot"/> 有两个触发点：<c>StaticLoad</c> 的 Postfix，和这里的两次延时调用。
         /// 三种先后顺序都能覆盖：
@@ -540,13 +571,19 @@ namespace EnergyHub
             if (recipe == null)
                 return;
 
+            // 四个原料槽。名字候选与「已知 id 优先」都按当前环境决定：
+            //   · 原版 / 创世：蓄电器=2206、处理器=1303，纯名字匹配就够；
+            //   · 星环：蓄电器被挪到 6218（2206 变成「蓄电器mk2」），处理器被改名成「芯片」1303，
+            //     所以这两槽要额外带 id 骨架与别名 —— **只有星环加载时才加**，见 Compat。
             string[][] keys =
             {
                 new[] { "能量枢纽", "Energy Exchanger" },
                 new[] { "射线接收站", "Ray Receiver" },
-                new[] { "蓄电器", "Accumulator" },
-                new[] { "处理器", "Processor", "处理器组件" },
+                AccumulatorKeys(),
+                ProcessorKeys(),
             };
+            // 0 = 不用 id 骨架；星环下分别是 6218 / 1303（Compat.ItemId 在非星环环境返回 0）
+            int[] preferred = { 0, 0, Compat.ItemId(0, 6218), Compat.ItemId(0, 1303) };
             int[] counts = { 5, 5, 100, 5 };
 
             var ids = new List<int>(4);
@@ -554,7 +591,7 @@ namespace EnergyHub
             var sb = new System.Text.StringBuilder();
             for (int i = 0; i < keys.Length; i++)
             {
-                int id = FindItemByName(keys[i]);
+                int id = FindItemByName(keys[i], preferred[i]);
                 if (id > 0)
                 {
                     ids.Add(id);
@@ -576,18 +613,46 @@ namespace EnergyHub
 
             recipe.Items = ids.ToArray();
             recipe.ItemCounts = cnt.ToArray();
-            Plugin.Log.LogInfo("配方原料: " + sb);
+            Plugin.Log.LogInfo("配方原料: " + sb + "（" + Compat.Describe() + "）");
+        }
+
+        /// <summary>蓄电器槽的名字候选。星环把原版蓄电器挪到 6218（2206 叫「蓄电器mk2」），名字一样、靠 id 骨架区分。</summary>
+        private static string[] AccumulatorKeys()
+        {
+            return new[] { "蓄电器", "Accumulator" };
+        }
+
+        /// <summary>
+        /// 处理器槽的名字候选。
+        /// 星环把「处理器」改名成「芯片」，所以只有星环环境下才把「芯片」当别名 ——
+        /// 免得在原版 / 创世里把「芯片」这类近义词误认成处理器。
+        /// </summary>
+        private static string[] ProcessorKeys()
+        {
+            if (Compat.IsOrbitalRing)
+                return new[] { "处理器", "Processor", "芯片", "Chip" };
+            return new[] { "处理器", "Processor", "处理器组件" };
         }
 
         /// <summary>
         /// 按名字找物品。先精确匹配（中英文都算），再退化为「包含」匹配，取名字最短的那个
         /// （避免「蓄电器」匹配到「满蓄电器」这种更长的近义项）。
+        ///
+        /// <paramref name="preferredId"/> &gt; 0 时先试这个 id（大型 MOD 重排 id 的情况，
+        /// 如星环的 6218 / 6278），但必须名字也能对上才认，避免版本变了 id 被挪作他用。
         /// </summary>
-        private static int FindItemByName(string[] keys)
+        private static int FindItemByName(string[] keys, int preferredId = 0)
         {
             var set = LDB.items;
             if (set == null || set.dataArray == null)
                 return 0;
+
+            if (preferredId > 0)
+            {
+                ItemProto pp = set.Select(preferredId);
+                if (pp != null && pp.ID == preferredId && Matches(pp, keys))
+                    return preferredId;
+            }
 
             int loose = 0;
             int looseLen = int.MaxValue;
@@ -623,6 +688,25 @@ namespace EnergyHub
             return loose;
         }
 
+        /// <summary>物品名（本地化 key 或显示名）是否命中任一候选：先精确，再包含。</summary>
+        private static bool Matches(ItemProto p, string[] keys)
+        {
+            string a = p.Name;
+            string b = null;
+            try { b = p.name; } catch { }
+            for (int k = 0; k < keys.Length; k++)
+            {
+                if (Eq(a, keys[k]) || Eq(b, keys[k]))
+                    return true;
+            }
+            for (int k = 0; k < keys.Length; k++)
+            {
+                if (Has(a, keys[k]) || Has(b, keys[k]))
+                    return true;
+            }
+            return false;
+        }
+
         private static bool Eq(string s, string key)
         {
             return !string.IsNullOrEmpty(s) &&
@@ -635,8 +719,64 @@ namespace EnergyHub
                    s.IndexOf(key, System.StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        /// <summary>
+        /// 1.21.1：检查模型 id 的「地皮」还够不够。
+        ///
+        /// 模型相关的数组都按 `dataArray.Length + 64` 分配，我们的 model 一进表就占一个名额，
+        /// 所以 <see cref="C.ModelId"/> 必须小于 `dataArray.Length + 64`。游戏以后再加模型时，
+        /// 数组会跟着长，正常不会碰到；但如果原版（或别的 MOD）正好用了同一个 id，
+        /// 就会变成「两条同 id 的 model」——后写入的 prefabDesc 会盖掉前一条。
+        /// 这里在预加载时查一次，命中就大声报错（玩家能拿日志反馈，而不是看到一座透明塔）。
+        /// </summary>
+        private static void CheckModelIdRoom(ModelProtoSet models)
+        {
+            try
+            {
+                ModelProto[] arr = models.dataArray;
+                int capacity = arr.Length + 64;
+                int same = 0;
+                for (int i = 0; i < arr.Length; i++)
+                {
+                    if (arr[i] != null && arr[i].ID == C.ModelId && !ReferenceEquals(arr[i], OurModel))
+                        same++;
+                }
+
+                if (same > 0)
+                {
+                    Plugin.Log.LogError("模型 id " + C.ModelId + " 已被其它模型占用（共 " + same +
+                                        " 条同 id）。本建筑外观/血量会错乱 —— 请把日志发给作者，" +
+                                        "需要换一个空闲 id。");
+                }
+                else if (C.ModelId >= capacity)
+                {
+                    Plugin.Log.LogWarning("模型 id " + C.ModelId + " 超出数组容量 " + capacity +
+                                          "（原版模型变多了），正在扩容 modelArray 兜底");
+                }
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Log.LogWarning("模型 id 容量自检失败: " + e.Message);
+            }
+        }
+
         public static ModelProto FindModel()
         {
+            // 1.21.1：优先认「我们交上去的那个实例」。万一模型 id 被原版/别的 MOD 占了，
+            // 表里同 id 会有两条，按 id 找会拿到别人那条 —— 那样 Patch_ModelPreload 就会把
+            // 别人的 prefabDesc 换成我们的塔。
+            ModelProto mine = OurModel;
+            if (mine != null)
+            {
+                var arr = LDB.models != null ? LDB.models.dataArray : null;
+                if (arr != null)
+                {
+                    for (int i = 0; i < arr.Length; i++)
+                    {
+                        if (ReferenceEquals(arr[i], mine))
+                            return mine;
+                    }
+                }
+            }
             return FindIn(LDB.models, p => p.ID == C.ModelId);
         }
 
@@ -761,6 +901,8 @@ namespace EnergyHub
         private static void RegisterStrings()
         {
             ProtoRegistry.RegisterString(C.LItemName, "Interstellar Energy Hub Tower", "星际能量枢纽塔");
+            // 模型名的本地化 key（只有日志/工具会展示，不影响游戏内 UI）
+            ProtoRegistry.RegisterString(C.LModelName, "Interstellar Energy Hub Model", "星际能量枢纽塔模型");
 
             // 1.7.0：制作台 / 建造栏里显示的是这段 Description，必须把「这是干什么的」说清楚。
             // 换行在 UIItemTip 里是支持的（原版物品描述也有多行）。

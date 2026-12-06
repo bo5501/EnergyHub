@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "ZWe/GKZmLIc=",
+  "dgSpecHash": "qe0GjZbnRDA=",
   "success": true,
-  "projectFilePath": "G:\\py脚本\\戴森球计划mod\\EnergyHub-1.19.2\\src\\EnergyHub\\EnergyHub.csproj",
+  "projectFilePath": "G:\\py脚本\\星际枢纽-mod\\EnergyHub-main\\src\\EnergyHub\\EnergyHub.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\Administrator\\.nuget\\packages\\dysonsphereprogram.modding.nebulamultiplayermodapi\\2.1.0\\dysonsphereprogram.modding.nebulamultiplayermodapi.2.1.0.nupkg.sha512",
     "C:\\Users\\Administrator\\.nuget\\packages\\microsoft.netframework.referenceassemblies\\1.0.3\\microsoft.netframework.referenceassemblies.1.0.3.nupkg.sha512",

@@ -5,3 +5,10 @@ G:\py脚本\戴森球计划mod\EnergyHub-1.19.2\src\EnergyHub\obj\Release\Energy
 G:\py脚本\戴森球计划mod\EnergyHub-1.19.2\src\EnergyHub\obj\Release\EnergyHub.AssemblyInfo.cs
 G:\py脚本\戴森球计划mod\EnergyHub-1.19.2\src\EnergyHub\obj\Release\EnergyHub.csproj.CoreCompileInputs.cache
 G:\py脚本\戴森球计划mod\EnergyHub-1.19.2\src\EnergyHub\obj\Release\DSPEnergyHub.dll
+G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\bin\Release\DSPEnergyHub.dll
+G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\obj\Release\EnergyHub.csproj.AssemblyReference.cache
+G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\obj\Release\EnergyHub.GeneratedMSBuildEditorConfig.editorconfig
+G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\obj\Release\EnergyHub.AssemblyInfoInputs.cache
+G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\obj\Release\EnergyHub.AssemblyInfo.cs
+G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\obj\Release\EnergyHub.csproj.CoreCompileInputs.cache
+G:\py脚本\星际枢纽-mod\EnergyHub-main\src\EnergyHub\obj\Release\DSPEnergyHub.dll

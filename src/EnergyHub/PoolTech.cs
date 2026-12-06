@@ -8,7 +8,7 @@ using xiaoye97;
 namespace EnergyHub
 {
     /// <summary>
-    /// 能量池等级的「科技化」（1.21.0）。
+    /// 能量池等级的「科技化」（1.20.1）。
     ///
     /// ============ 为什么改 ============
     ///
@@ -17,7 +17,7 @@ namespace EnergyHub
     /// 修了两版（1.20.0 首版、1.20.1 第二版）仍然会在「拆和建落在同一个扫描周期」
     /// 这类时序边角上翻车。
     ///
-    /// 1.21.0 换一条路：等级变成**全局研究进度** —— 科技树「升级」页里一个可重复研究的节点，
+    /// 1.20.1 换一条路：等级变成**全局研究进度** —— 科技树「升级」页里一个可重复研究的节点，
     /// 和原版「矿物利用 / 运输船引擎」那种多级科技一模一样，只消耗引力矩阵。
     ///   · 拆了重建？等级是存档级研究进度，重建出来天生就是当前等级，问题从根上消失；
     ///   · 存档 / 联机也不用再搬每台塔的等级与进度池，一份 techStates 就够。
@@ -296,7 +296,7 @@ namespace EnergyHub
 
         /// <summary>
         /// 可重复科技每完成一级都会被 <c>GameHistoryData.AddTechHash</c> 从队列里踢出去
-        /// （DequeueTech），于是「研究完一级就停住，要手动再排 19 次」—— 1.21.0 里
+        /// （DequeueTech），于是「研究完一级就停住，要手动再排 19 次」—— 1.20.1 里
         /// 玩家看到的就是这个，很容易以为研究坏了。
         /// 这里在「刚刚升了一级、而且它当时正在被研究」时把它放回队尾：
         /// 玩家主动取消（把它从队列里删掉）不会被我们强行加回来 —— 只有完成升级这一下才续。
@@ -342,7 +342,7 @@ namespace EnergyHub
         /// 1.21.1 还多两件事：
         ///   · 游戏自己建的 TechState（curLevel = Level = 0、hashNeeded = GetHashNeeded(0)）
         ///     要平移到 curLevel = 1，否则第一次研究只涨到 1 级，看不出效果；
-        ///   · 1.21.0 写下的进度（curLevel 是「研究次数」，0 起、旧价格）要平移 +1 级并换新价格。
+        ///   · 1.20.1 写下的进度（curLevel 是「研究次数」，0 起、旧价格）要平移 +1 级并换新价格。
         /// </summary>
         public static void EnsureState()
         {
@@ -382,7 +382,7 @@ namespace EnergyHub
                 TechState st2 = states[Proto.ID];
                 if (st2.unlocked)
                 {
-                    // 已经研究完了。1.21.0 的满级状态是 curLevel = 18 + unlocked（= 20 级），
+                    // 已经研究完了。1.20.1 的满级状态是 curLevel = 18 + unlocked（= 20 级），
                     // 新口径要求 curLevel = 19，补齐一下，否则读出来会变成 19 级。
                     if (st2.curLevel < C.PoolTechProtoMaxLevel)
                     {
@@ -396,7 +396,7 @@ namespace EnergyHub
 
                 int cur2 = st2.curLevel;
                 // curLevel = 0 → 游戏按 TechProto.Level 建的默认状态（还没研究过）
-                // hashNeeded 对得上 1.21.0 的旧公式 → 那条进度是「研究次数」口径，要 +1 级
+                // hashNeeded 对得上 1.20.1 的旧公式 → 那条进度是「研究次数」口径，要 +1 级
                 // （新旧两条公式在 curLevel ≥ 0 上恒不相等，不会误判）
                 bool legacy = cur2 <= 0 || st2.hashNeeded == C.LegacyPoolTechHashOf(cur2);
                 if (legacy)
@@ -478,7 +478,7 @@ namespace EnergyHub
         /// 1 个 x 单位只有 114 px 宽、1 个 y 单位只有 48 px 高，所以原版升级页节点的
         /// 列间距一般是 3~4 个单位、行间距是 1~2 个单位。
         ///
-        /// 1.21.0 从「最右一列再往右」扫，直接把节点丢到屏幕外；
+        /// 1.20.1 从「最右一列再往右」扫，直接把节点丢到屏幕外；
         /// 1.21.1 改成从质心按 <see cref="C.TechColStep"/>(=4) 一环一环往外找 ——
         /// 步长 4 个单位 = 456 px，在紧凑的升级页网格里等于「隔开好几列再放一个」，
         /// 所以节点孤零零挂在旁边、周围空一大片，看着就不像原版科技树的一部分。

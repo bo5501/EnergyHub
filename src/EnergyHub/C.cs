@@ -11,17 +11,48 @@ namespace EnergyHub
     ///    5100~5199（战机）、6000~6100（增产剂属性物品）。
     ///  - RecipeProto.ID 必须 &lt; 500（RecipeProto.kMaxProtoId）。原版配方 id 1~162。
     ///  - ModelProto.ID 必须 &lt; 模型表长度 + 64（ModelProtoSet.modelArray 按 id 索引；modelIndices 再限 2048）。
-    ///    原版模型 664 个、id 1~665（仅缺 178），所以 666 是第一个安全空位。
+    ///    0.10.35 实测：原版模型 **683 个、id 1~684 全满**（`ModelProtoSet` 直接从游戏 resources.assets
+    ///    解析出来的），于是所有「按模型 id 索引、长度 = dataArray.Length + 64」的数组都是 684+64 = 749，
+    ///    真正能用的空位只有 **685~747**。注意 666 已经不是空位了 —— 它是原版装饰物
+    ///    `Vegetation/Decoration/Prefabs/decoration-daedalus`，旧版固定用 666 会把这个装饰物的
+    ///    prefabDesc 直接顶掉（见 <see cref="ModelId"/>）。
+    ///    想再往上用（≥ 749）就必须像创世之书那样把这几张数组 Transpiler 扩到 1024，本 MOD 暂不做。
     ///  - EntityData.protoId 是 short，另需 &lt; 32768（已满足）。
     /// </summary>
     internal static class C
     {
         public const string Guid = "com.energyhub.dsp";
         public const string Name = "星际能量枢纽塔";
-        public const string Version = "1.20.0";
+        public const string Version = "1.20.1";
 
         // proto id
-        public const int ModelId = 666;    // 原版模型最大 id = 665
+        /// <summary>
+        /// 模型 id。**0.10.35 起改成 700**（旧值 666 已被原版占用）。
+        ///
+        /// 旧版的依据是「原版模型 664 个，666 是第一个空位」，那是 0.10.29 及以前的数据。
+        /// 现在的游戏原版有 683 个模型、id 1~684 连续占满，666 = 原版装饰物
+        /// `decoration-daedalus`：继续用 666 会把这个装饰物的 prefabDesc 换成我们的棱镜塔
+        /// （全世界所有该装饰物都变成枢纽塔），而且我们的塔和它共用一张
+        /// PrefabDesc → 建筑血量 / 碰撞体 / 残骸全乱。
+        ///
+        /// 可用的安全空位只有 685~747：模型相关数组（ModelProtoSet.modelArray、
+        /// PlanetFactory/SpaceSector.PrefabDescByModelIndex、SkillSystem.Hp*ByModelIndex）
+        /// 长度都是 `dataArray.Length + 64`，而「加进我们的模型之后」dataArray.Length = 684，
+        /// 容量 748 → 合法下标只到 **747**。（这里是本轮踩过的坑：先取 748，结果正好等于容量、
+        /// 数组越界，`ItemProto.Preload` 直接抛 IndexOutOfRange。）
+        /// 另外容量会随「原版新增模型」和「别的 MOD 也加模型」一起长，所以 700 这种中段值
+        /// 反而比顶端的 747 更稳：原版再加 48 个模型才可能被顶到。想上 900 / 1000 这种高位，
+        /// 得先像创世之书那样把这几张数组扩到 1024，本 MOD 不做。
+        ///
+        /// ⚠ LDBTool 会把每个 proto 的 id 按 Name 写进
+        /// <c>BepInEx/config/LDBTool/LDBTool.CustomID.cfg</c>，之后每局都用 cfg 里的值覆盖代码值。
+        /// 所以模型 Name 必须用 <see cref="LModelName"/> 这种独立 key，不能像 1.20 那样用物品 id 字符串
+        /// （否则老配置里的「8000 = 666」会把 id 顶回 666）。Patch_ModelArray.Ensure 里还有一道运行时纠偏。
+        /// </summary>
+        public const int ModelId = 700;
+
+        /// <summary>1.20.x 及以前用的模型 id（老存档 / 老蓝图里存的就是它，读入时要迁移）。</summary>
+        public const int LegacyModelId = 666;
         public const int ItemId = 8000;    // 原版物品最大 id = 6006，且不在任何特判区间内
         public const int RecipeId = 300;   // 原版配方 1~162
 
@@ -73,6 +104,13 @@ namespace EnergyHub
         public const string LItemDesc = "EnergyHub.Item.Desc";
         public const string LRecipeName = "EnergyHub.Recipe.Name";
         public const string LRecipeDesc = "EnergyHub.Recipe.Desc";
+        // 1.21.x：模型也要有自己的独立 key。
+        // LDBTool 会按「模型 Name」当键，把每个 proto 的 id 写进
+        // BepInEx/config/LDBTool/LDBTool.CustomID.cfg（见 IdBind），下次启动再强行套回来。
+        // 以前模型 Name 是物品 id 字符串 "8000"，于是老版本写下的「8000 = 666」每局都会
+        // 把模型 id 顶回 666（= 原版装饰物），连带 ItemProto.Preload 越界、复制器窗口报错。
+        // 换成独立 key 后是全新配置项，默认值直接取代码里的 C.ModelId。
+        public const string LModelName = "EnergyHub.Model.Name";
         public const string LTechName = "EnergyHub.Tech.Name";
         public const string LTechDesc = "EnergyHub.Tech.Desc";
         public const string LTechConclusion = "EnergyHub.Tech.Conclusion";
@@ -101,13 +139,13 @@ namespace EnergyHub
         /// <summary>能量池等级上限（1.10.0：50 → 20 级，压缩曲线、每级收益更大）。</summary>
         public const int MaxPoolLevel = 20;
 
-        // ---------------- 能量池等级（1.21.0：改由科技树研究） ----------------
+        // ---------------- 能量池等级（1.20.1：改由科技树研究） ----------------
         //
         // 1.20.x 及以前：等级是**每台建筑自己的**状态，在面板上投料升级。
         // 代价是「拆了重建就变回 1 级」，而且这个状态要跟着存档、跟着联机包到处传，
         // 修了两版仍然会在「拆和建落在同一个扫描周期」这类边角上翻车。
         //
-        // 1.21.0 换成另一条路：等级变成**全局研究进度**，挂在科技树「升级」页的一个
+        // 1.20.1 换成另一条路：等级变成**全局研究进度**，挂在科技树「升级」页的一个
         // 可重复研究节点上（和原版「矿物利用」那种一样），只消耗引力矩阵。
         //   · 拆了重建？等级是存档级研究进度，重建出来天生就是当前等级 —— 问题消失；
         //   · 存档 / 联机也不用再同步每台塔的等级和进度池，一份 techStates 就够；
@@ -115,7 +153,7 @@ namespace EnergyHub
         //
         // 【1.21.1 关键修正】研究进度里的 curLevel 直接就是**能量池等级**：
         //   初始 curLevel = 1（= 能量池 1 级），研究一次 +1，第 19 次到 20 级。
-        // 这样科技树上写的「等级 N」和枢纽面板上的「N 级」永远是同一个数（1.21.0 里
+        // 这样科技树上写的「等级 N」和枢纽面板上的「N 级」永远是同一个数（1.20.1 里
         // 一个是研究次数、一个是池子等级，正好差 1，玩家一眼就看出不对）。
         //
         // 每级引力矩阵需求（从 level 级升到 level+1 级）：
@@ -186,7 +224,7 @@ namespace EnergyHub
         public const int PoolTechCoef2 = 100 * 3600;
 
         /// <summary>
-        /// 1.21.0 的旧公式（0 基研究次数：500 + 150·l + 10·l²）。只用来在读档时
+        /// 1.20.1 的旧公式（0 基研究次数：500 + 150·l + 10·l²）。只用来在读档时
         /// 认出「这条 TechState 是老版本写的」，从而把进度平移 +1 级、并换成新价格。
         /// </summary>
         public static long LegacyPoolTechHashOf(int curLevel)

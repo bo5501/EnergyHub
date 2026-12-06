@@ -53,6 +53,10 @@ namespace EnergyHub
         {
             if (__instance == null || __instance.ID != C.ModelId)
                 return;
+            // 1.21.1：只认我们交上去的那个实例。万一模型 id 被原版/别的 MOD 占了，
+            // 同 id 会有两条，按 id 匹配会把别人的 prefabDesc 换成我们的塔。
+            if (Protos.OurModel != null && !ReferenceEquals(__instance, Protos.OurModel))
+                return;
             try
             {
                 PrefabDesc desc = HubPrefab.GetDesc();
@@ -78,7 +82,7 @@ namespace EnergyHub
     {
         // 1.14.0：创世之书也用 Transpiler 改这个方法的数组长度（扩到 1024）。
         // 我们的 Postfix 设成 Low 优先级，保证在它之后执行——否则它重建完数组，
-        // 我们补进去的 modelArray[666] 可能被覆盖，建筑会变成不可见的 PrefabDesc.none。
+        // 我们补进去的 modelArray[ModelId] 可能被覆盖，建筑会变成不可见的 PrefabDesc.none。
         [HarmonyPriority(Priority.Low)]
         private static void Postfix()
         {
@@ -93,37 +97,91 @@ namespace EnergyHub
                 if (set == null || set.dataArray == null)
                     return;
 
-                ModelProto mine = null;
-                ModelProto[] data = set.dataArray;
-                for (int i = 0; i < data.Length; i++)
-                {
-                    if (data[i] != null && data[i].ID == C.ModelId)
-                    {
-                        mine = data[i];
-                        break;
-                    }
-                }
+                ModelProto mine = FindOurs(set.dataArray);
                 if (mine == null)
-                    return;
+                    return;     // LDBTool 的 PreAdd 队列还没建表
 
-                ModelProto[] arr = set.modelArray;
-                if (arr == null || arr.Length <= C.ModelId)
+                // 关键纠偏（1.21.x）：LDBTool 会把每个 proto 的 id 按 Name 持久化到
+                // BepInEx/config/LDBTool/LDBTool.CustomID.cfg，之后每局都用 cfg 里的值覆盖代码值。
+                // 1.20 的模型 Name 是 "8000"，于是在那份 cfg 里留下了「[Model] 8000 = 666」——
+                // 每局都把我们的模型 id 顶回 666（= 原版装饰物 decoration-daedalus）。
+                // 后果：modelArray[ModelId] 是空的（甚至数组根本不够长）→ ItemProto.Preload 抛 IndexOutOfRange →
+                // 我们的物品没有跑完 Preload（makes == null）→ 复制器窗口点配方直接 NRE。
+                // 这里把它改回 C.ModelId 并重建 modelArray。
+                if (mine.ID != C.ModelId)
+                    RepairId(set, mine);
+
+                if (set.modelArray == null || set.modelArray.Length < C.ModelId + 1 ||
+                    !ReferenceEquals(set.modelArray[C.ModelId], mine))
                 {
-                    int n = Math.Max(C.ModelId + 1, (arr != null ? arr.Length : 0) + 64);
-                    var grown = new ModelProto[n];
-                    if (arr != null)
-                        Array.Copy(arr, grown, arr.Length);
-                    set.modelArray = grown;
-                    arr = grown;
+                    Rebuild(set, mine);
                 }
-
-                if (arr[C.ModelId] == null)
-                    arr[C.ModelId] = mine;
             }
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("修正 modelArray 失败: " + e.Message);
             }
+        }
+
+        /// <summary>
+        /// 找「我们交上去的那个 ModelProto」。
+        /// **优先按引用认**，不能只按 ID 找：id 可能被 LDBTool 的自定义 ID 配置改掉（见 <see cref="Ensure"/>）。
+        /// </summary>
+        private static ModelProto FindOurs(ModelProto[] data)
+        {
+            ModelProto ours = Protos.OurModel;
+            if (ours != null)
+            {
+                for (int i = 0; i < data.Length; i++)
+                {
+                    if (ReferenceEquals(data[i], ours))
+                        return ours;
+                }
+            }
+            // OurModel 没进表（还没建表 / 被人重建过）时退回按 id 找
+            for (int i = 0; i < data.Length; i++)
+            {
+                if (data[i] != null && data[i].ID == C.ModelId)
+                    return data[i];
+            }
+            return null;
+        }
+
+        /// <summary>把被 LDBTool 配置改掉的模型 id 纠回 <see cref="C.ModelId"/>，并重建 modelArray。</summary>
+        private static void RepairId(ModelProtoSet set, ModelProto mine)
+        {
+            int forced = mine.ID;
+            mine.ID = C.ModelId;
+            Plugin.Log.LogWarning("模型 id 被 LDBTool 的自定义 ID 配置改成了 " + forced +
+                                  "（应为 " + C.ModelId + "），已在运行时纠正并重建 modelArray。" +
+                                  " 彻底解决：把 BepInEx/config/LDBTool/LDBTool.CustomID.cfg 里 [Model] 段" +
+                                  "名称为 " + mine.Name + " 的旧值删掉（或改成 " + C.ModelId + "）。");
+            Rebuild(set, mine);
+        }
+
+        /// <summary>
+        /// 按 ID 重建 modelArray（和游戏 <c>ModelProtoSet.OnAfterDeserialize</c> 的规则一致，
+        /// 只是长度会取「够用 + 64 余量」，装了创世/星环时对齐它们的 1024）。
+        /// </summary>
+        private static void Rebuild(ModelProtoSet set, ModelProto mine)
+        {
+            ModelProto[] data = set.dataArray;
+            int n = Math.Max(C.ModelId + 1, data.Length + 64);
+            if (Compat.BigMod)
+                n = Math.Max(n, 1024);
+
+            var arr = new ModelProto[n];
+            for (int i = 0; i < data.Length; i++)
+            {
+                ModelProto p = data[i];
+                if (p == null || p.ID <= 0 || p.ID >= n)
+                    continue;
+                arr[p.ID] = p;
+            }
+            if (mine != null && C.ModelId < n)
+                arr[C.ModelId] = mine;
+
+            set.modelArray = arr;
         }
     }
 

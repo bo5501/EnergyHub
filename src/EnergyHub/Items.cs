@@ -18,7 +18,11 @@ namespace EnergyHub
     /// </summary>
     internal static class Items
     {
-        /// <summary>信息矩阵（同星系传能的消耗品）。</summary>
+        /// <summary>
+        /// 信息矩阵（同星系传能的消耗品）。
+        /// 原版 / 创世都是 6004，星环把它挪到了 6278 —— 由 <see cref="Resolve"/> 里
+        /// 按 <see cref="Compat.ItemId"/> 给的骨架 id 定初值，再按本地化名字校正。
+        /// </summary>
         public static int InformationMatrix = 6004;
 
         /// <summary>
@@ -109,7 +113,10 @@ namespace EnergyHub
                 return;
             }
 
-            int matrix = -1;
+            // 骨架 id：只有「装了星环」时才用它的 6278（创世 / 原版都是 6004）。
+            // 必须真的存在才拿来当初值，否则退回 -1 等名字解析。
+            int seedMatrix = Compat.ItemId(6004, 6278);
+            int matrix = Exists(seedMatrix) ? seedMatrix : -1;
             int graviton = -1;
             var nameHits = new List<int>(4);
 

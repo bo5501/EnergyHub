@@ -36,13 +36,16 @@ echo "== 编译"
 # 2) 清空包目录（放到生成图标之前，避免上一版残留的 .bin/.pdb 被打进 zip；图标会重新生成）
 echo "== 清空 $PKG"
 rm -rf "$PKG"
-mkdir -p "$PKG/BepInEx/plugins/EnergyHub"
+# 包内路径用「EnergyHub/」，不要带 BepInEx/plugins 前缀：
+# r2modman / Thunderstore 安装时会自己放到 BepInEx/plugins/<作者>-<Mod名>/ 下，
+# 再套一层 BepInEx/plugins 会变成 .../BOBO550-EnergyHub/BepInEx/plugins/... 的嵌套废目录。
+mkdir -p "$PKG/EnergyHub"
 
 # 3) 图标（256x256 PNG）
 "$PY" "$ROOT/tools/make_icon.py"
 
 # 3.5) 拷 dll
-cp "$ROOT/src/EnergyHub/bin/Release/DSPEnergyHub.dll" "$PKG/BepInEx/plugins/EnergyHub/"
+cp "$ROOT/src/EnergyHub/bin/Release/DSPEnergyHub.dll" "$PKG/EnergyHub/"
 
 # README：优先用 docs 里的玩家版，没有就用仓库 README
 if [ -f "$ROOT/docs/README-thunderstore.md" ]; then
@@ -64,17 +67,17 @@ from PIL import Image
 
 pkg, ver, pkgname = sys.argv[1], sys.argv[2], sys.argv[3]
 need = ["manifest.json", "icon.png", "README.md", "CHANGELOG.md",
-        "BepInEx/plugins/EnergyHub/DSPEnergyHub.dll"]
+        "EnergyHub/DSPEnergyHub.dll"]
 for f in need:
     p = os.path.join(pkg, f)
     assert os.path.isfile(p), "缺文件: " + f
     print("  ok  %-46s %8d B" % (f, os.path.getsize(p)))
 
 # 插件目录必须只有 DSPEnergyHub.dll —— 多出 .bin/.pdb/第二个 dll 会被 Thunderstore 审核打回
-plug = os.path.join(pkg, "BepInEx/plugins/EnergyHub")
+plug = os.path.join(pkg, "EnergyHub")
 names = sorted(os.listdir(plug))
 assert names == ["DSPEnergyHub.dll"], "插件目录只应有 DSPEnergyHub.dll，实际: %r" % (names,)
-print("  ok  %-46s %s" % ("BepInEx/plugins/EnergyHub/", names[0]))
+print("  ok  %-46s %s" % ("EnergyHub/", names[0]))
 
 m = json.load(open(os.path.join(pkg, "manifest.json"), encoding="utf-8"))
 assert m["name"] == pkgname, (m["name"], pkgname)

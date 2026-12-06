@@ -79,6 +79,11 @@ namespace EnergyHub
                 Patch_DeliveryPanelGuard.Apply(_harmony);
             }
 
+            // 1.21.x：环境探测（创世之书 / 星环是否加载）。这里只探一次做个初判，
+            // 本 MOD 的 Awake 往往早于它们，真正的结论在 LDB 就绪后 Seal（见 Protos.PreloadAll）。
+            try { Log.LogInfo("环境探测: " + Compat.Describe() + "（插件全部加载后会再确认）"); }
+            catch (Exception e) { Log.LogWarning("环境探测失败: " + e.Message); }
+
             try
             {
                 Protos.RegisterAll();
@@ -87,7 +92,7 @@ namespace EnergyHub
                 // 看不到节点的真因就是这个，日志里「已注册 (41,5)」那行出现在 "Pre Loading..." 之前。
                 Tech.PreAdd();
 
-                // 1.21.0：能量池等级改成科技树「升级」页的可重复研究节点（只吃引力矩阵）。
+                // 1.20.1：能量池等级改成科技树「升级」页的可重复研究节点（只吃引力矩阵）。
                 // 同样必须在 LDB 建表之前交给 LDBTool，位置/前置等建表后再定。
                 PoolTech.PreAdd();
 
@@ -117,7 +122,10 @@ namespace EnergyHub
             try { Items.Resolve(); }
             catch (Exception e) { Log.LogWarning("解析消耗品失败: " + e.Message); }
 
-            // 1.14.0：LDB 就绪后跑一次环境自检（创世之书 / 关键物品是否都在）
+            // 1.14.0：LDB 就绪后跑一次环境自检（创世之书 / 星环 / 关键物品是否都在）
+            // 1.21.x：自检只跑「对应 MOD 加载了」的那些分段；探测结果在这里锁定前先重探一次。
+            try { Compat.Tick(); }
+            catch (Exception e) { Log.LogWarning("环境重探失败: " + e.Message); }
             try { Compat.Check(); }
             catch (Exception e) { Log.LogWarning("兼容自检失败: " + e.Message); }
 
@@ -131,7 +139,7 @@ namespace EnergyHub
             try { Tech.EnsureState(); }
             catch (Exception e) { Log.LogWarning("补建科技状态失败: " + e.Message); }
 
-            // 1.21.0：能量池研究节点（等级来源）。这里每帧维护：布局兜底 + 补科技状态 + 刷等级缓存。
+            // 1.20.1：能量池研究节点（等级来源）。这里每帧维护：布局兜底 + 补科技状态 + 刷等级缓存。
             try { PoolTech.Tick(); }
             catch (Exception e) { Log.LogWarning("能量池科技维护失败: " + e.Message); }
 
@@ -140,7 +148,11 @@ namespace EnergyHub
             if (!Protos.IsPreloaded && GameMain.data != null)
                 Protos.PreloadAll();
 
-            // 1.21.0：建造栏落位的延迟补偿（StaticLoad 已经跑掉时靠它补写 protos 表）
+            // 1.21.1：老存档 / 老蓝图里的模型 id 迁移统计（有就报一次，没有就什么都不做）
+            try { ModelMigrate.Report(); }
+            catch (Exception e) { Log.LogWarning("模型 id 迁移统计失败: " + e.Message); }
+
+            // 1.20.1：建造栏落位的延迟补偿（StaticLoad 已经跑掉时靠它补写 protos 表）
             try { Protos.TickBuildSlot(); }
             catch (Exception e) { Log.LogWarning("建造栏延时落位失败: " + e.Message); }
             try
